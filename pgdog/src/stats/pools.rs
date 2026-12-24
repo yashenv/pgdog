@@ -1087,7 +1087,9 @@ impl Pools {
 
 #[cfg(test)]
 mod tests {
-    use crate::config::{self, ConfigAndUsers};
+    use crate::backend::databases::{from_config, replace_databases};
+    use crate::backend::pool::Monitor;
+    use crate::config::{self, ConfigAndUsers, Database, User};
 
     use super::*;
 
@@ -1155,6 +1157,55 @@ mod tests {
             "# HELP banned Whether the pool is currently banned from serving traffic (1 = banned, 0 = available)."
         );
         assert_eq!(lines[2], "banned{database=\"app\",role=\"replica\"} 1");
+    }
+
+    #[tokio::test]
+    async fn health_metrics_follow_pool_state() {
+        let mut config = ConfigAndUsers::default();
+        config.config.databases.push(Database {
+            name: "app".into(),
+            host: "127.0.0.1".into(),
+            port: 1, // Nothing listens here, so healthchecks fail.
+            ..Default::default()
+        });
+        config.users.users.push(User {
+            name: "alice".into(),
+            database: "app".into(),
+            password: Some("secret".into()),
+            ..Default::default()
+        });
+        config::set(config.clone()).unwrap();
+        replace_databases(from_config(&config), false);
+
+        let assert_metrics = |healthy: i64, online: i64, paused: i64| {
+            let rendered = Pools::load().to_string();
+            for (name, value) in [("healthy", healthy), ("online", online), ("paused", paused)] {
+                let expected = format!(
+                    r#"{name}{{user="alice",database="app",host="127.0.0.1",port="1",shard="0",role="primary"}} {value}"#
+                );
+                assert!(rendered.contains(&format!("# TYPE {name} gauge\n")));
+                assert!(
+                    rendered.lines().any(|line| line == expected),
+                    "missing: {expected}"
+                );
+            }
+        };
+
+        let pool = databases().all().values().next().unwrap().shards()[0]
+            .pools()
+            .remove(0);
+
+        assert_metrics(1, 1, 0);
+
+        assert!(Monitor::healthcheck(&pool).await.is_err());
+        assert_metrics(0, 1, 0);
+
+        pool.pause();
+        assert_metrics(0, 1, 1);
+
+        pool.resume();
+        pool.shutdown();
+        assert_metrics(0, 0, 0);
     }
 }
 
