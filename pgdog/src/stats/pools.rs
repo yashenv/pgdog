@@ -47,7 +47,7 @@ impl Pools {
             .map(|shard| shard.pool_iter().count())
             .sum::<usize>();
 
-        let mut metrics = Vec::with_capacity(69); // How many metrics we record in total.
+        let mut metrics = Vec::with_capacity(72); // How many metrics we record in total.
 
         let mut max_connections = Vec::with_capacity(pool_count);
         let mut min_connections = Vec::with_capacity(pool_count);
@@ -59,6 +59,9 @@ impl Pools {
         let mut errors = Vec::with_capacity(pool_count);
         let mut out_of_sync = Vec::with_capacity(pool_count);
         let mut banned = Vec::with_capacity(pool_count);
+        let mut healthy = Vec::with_capacity(pool_count);
+        let mut online = Vec::with_capacity(pool_count);
+        let mut paused = Vec::with_capacity(pool_count);
         let mut total_xact_count = Vec::with_capacity(pool_count);
         let mut total_xact_2pc_count = Vec::with_capacity(pool_count);
         let mut avg_xact_count = Vec::with_capacity(pool_count);
@@ -180,6 +183,21 @@ impl Pools {
                     banned.push(Measurement {
                         labels: labels.clone(),
                         measurement: (ban.banned() as i64).into(),
+                    });
+
+                    healthy.push(Measurement {
+                        labels: labels.clone(),
+                        measurement: (pool.healthy() as i64).into(),
+                    });
+
+                    online.push(Measurement {
+                        labels: labels.clone(),
+                        measurement: (state.online as i64).into(),
+                    });
+
+                    paused.push(Measurement {
+                        labels: labels.clone(),
+                        measurement: (state.paused as i64).into(),
                     });
 
                     let stats = state.stats;
@@ -573,6 +591,30 @@ impl Pools {
             name: "banned",
             measurements: banned,
             help: "Whether the pool is currently banned from serving traffic (1 = banned, 0 = available).",
+            unit: None,
+            metric_type: MetricType::Gauge,
+        }));
+
+        metrics.push(Metric::new(PoolMetric {
+            name: "healthy",
+            measurements: healthy,
+            help: "Whether the pool is healthy (1 = healthy, 0 = unhealthy).",
+            unit: None,
+            metric_type: MetricType::Gauge,
+        }));
+
+        metrics.push(Metric::new(PoolMetric {
+            name: "online",
+            measurements: online,
+            help: "Whether the pool is online (1 = online, 0 = offline).",
+            unit: None,
+            metric_type: MetricType::Gauge,
+        }));
+
+        metrics.push(Metric::new(PoolMetric {
+            name: "paused",
+            measurements: paused,
+            help: "Whether the pool is paused (1 = paused, 0 = active).",
             unit: None,
             metric_type: MetricType::Gauge,
         }));
